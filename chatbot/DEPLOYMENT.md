@@ -42,16 +42,11 @@ Repository layout used by this runbook:
 ```
 
 **Models used:**
-- Embeddings (KB): `cohere.embed-english-v3` — Titan embeddings are **not available** in
-  ap-southeast-1; Cohere Embed English v3 is the best-practice choice there (1024-dim,
-  on-demand, same vector shape).
-- Chat (per request): Amazon Nova Lite, Claude Haiku 4.5, Claude Sonnet 4.5.
+- Embeddings (KB): `cohere.embed-english-v3` (**legacy path**, kept in this repo) — Titan embeddings are **not available** in ap-southeast-1; Cohere Embed English v3 is the choice there for a vector-store KB (1024-dim, on-demand). The current console defaults to a *Managed Knowledge Base* with a service-managed embedding model and does not show Cohere on its main screen. See the note in **Step 1c**.
+- Chat (per request): Amazon Ergo-1.0 (default), Claude Haiku 5.5, Claude Sonnet 5.5.
+  All three are invoked from Singapore through **Global** cross-Region inference only (no In-Region or APAC profile), so requests may be processed outside APAC.
 
-> **Model enablement (Sep 2025+).** Bedrock removed the old **Model access** page.
-> Serverless models are **auto-enabled** per Region; access is granted via **IAM**, plus
-> an automatic AWS Marketplace subscription on first use of a third-party model (Anthropic
-> Claude, Cohere). Amazon Nova needs neither. Details and fixes are inline in Step 1 and
-> Troubleshooting.
+> **Model enablement (Sep 2025+).** Bedrock removed the old **Model access** page. Serverless models are **auto-enabled** per Region; access is granted via **IAM**, plus an automatic AWS Marketplace subscription on first use of a third-party model (Anthropic Claude, Cohere). Amazon Ergo needs neither. Details and fixes are inline in Step 1 and Troubleshooting.
 
 ---
 
@@ -66,20 +61,16 @@ miracle-profile.md ─upload─▶ S3 Data Bucket ─data source─▶ Bedrock K
 
 ### 1a. Confirm model availability (no "Model access" step anymore)
 
-1. Open the [Amazon Bedrock console](https://console.aws.amazon.com/bedrock) and set the
-   region to **Asia Pacific (Singapore) ap-southeast-1** (top-right region selector).
+1. Open the [Amazon Bedrock console](https://console.aws.amazon.com/bedrock) and set the region to **Asia Pacific (Singapore) ap-southeast-1** (top-right region selector).
 2. Left nav → **Model catalog**. Confirm these are **Available** in the Region (they are
    enabled automatically — no action needed):
    - **Cohere → Embed English v3** (KB embeddings — `cohere.embed-english-v3`)
-   - **Amazon → Nova Lite** (chat)
-   - **Anthropic → Claude Haiku 4.5** (chat)
-   - **Anthropic → Claude Sonnet 4.5** (chat)
+   - **Amazon → Ergo-1.0** (chat)
+   - **Anthropic → Claude Haiku 5.5** (chat)
+   - **Anthropic → Claude Sonnet 5.5** (chat)
 3. Optionally open a model in the **Playground** to smoke-test it.
 
-> **IAM grants access now.** The identity that invokes a model (the KB service role for
-> embeddings, and `ChatbotRagRole` for chat) must be allowed to call Bedrock. For
-> **third-party** models (Anthropic Claude, Cohere Embed), the role also needs AWS
-> Marketplace permissions so Bedrock can auto-subscribe on first use, otherwise you get
+> **IAM grants access now.** The identity that invokes a model (the KB service role for embeddings, and `ChatbotRagRole` for chat) must be allowed to call Bedrock. For **third-party** models (Anthropic Claude, Cohere Embed), the role also needs AWS Marketplace permissions so Bedrock can auto-subscribe on first use, otherwise you get
 > `AccessDeniedException`:
 >
 > ```json
@@ -101,24 +92,17 @@ miracle-profile.md ─upload─▶ S3 Data Bucket ─data source─▶ Bedrock K
 > ```
 >
 > `Resource` must be `"*"` — these Marketplace actions are account-level. `deploy-lambda.sh`
-> already attaches this to `ChatbotRagRole`. **Amazon Nova needs no Marketplace permissions.**
+> already attaches this to `ChatbotRagRole`. **Amazon Ergo needs no Marketplace permissions.**
 
-> **One-time step for Anthropic (Claude).** The first time any identity in the account
-> uses a Claude model, submit the **First-Time-Use (FTU)** form once (prompted when you
-> open a Claude model in the Model catalog/Playground; CLI: `aws bedrock
-> put-use-case-for-model-access`). Nova and Cohere do not require it.
+> **No Anthropic First-Time-Use (FTU) form for Claude 5.5.** The FTU form
+> (`aws bedrock put-use-case-for-model-access`) applies only to Claude models older than Claude Opus 4.7. Claude Haiku 5.5 and Sonnet 5.5 subscribe automatically on the first call; allow up to 15 minutes for the subscription to finish.
 
-> **Inference profiles (important for Singapore).** Nova and newer Claude models in
-> `ap-southeast-1` are usually invoked through **cross-region inference profiles**, not
-> plain foundation-model IDs. Note each profile ID from the model's detail page (or the
-> **Cross-region inference** tab):
-> - `apac.amazon.nova-lite-v1:0`
-> - `global.anthropic.claude-haiku-4-5-20251001-v1:0` (Claude Haiku 4.5)
-> - `global.anthropic.claude-sonnet-4-5-20250929-v1:0` (Claude Sonnet 4.5)
+> **Inference profiles (important for Singapore).** Ergo-1.0 and Claude 5.5 models in `ap-southeast-1` are invoked through **Global cross-Region inference profiles**, not plain foundation-model IDs. Note each profile ID from the model's detail page (or the **Cross-region inference** tab):
+> - `global.amazon.ergo-1.0` (Amazon Ergo-1.0, default)
+> - `global.anthropic.claude-haiku-5-5` (Claude Haiku 5.5)
+> - `global.anthropic.claude-sonnet-5-5` (Claude Sonnet 5.5)
 >
-> Note Claude 4.5 models use **global** inference profiles (`global.` prefix), while Nova
-> Lite uses an **APAC** profile (`apac.` prefix).
->
+> None of these models has an In-Region or APAC Geo profile in Singapore; only the `global.` prefix works.
 > If your IDs differ from the defaults, update the `MODELS` allowlist in
 > `chatbot/lambda/rag/index.mjs` and the `<option>` values in
 > `chatbot/frontend/index.html` before deploying. The embedding model
@@ -148,8 +132,29 @@ aws s3 cp miracle-profile.md "s3://${BUCKET_NAME}/"
 
 ### 1c. Create the Knowledge Base (vector store = S3 Vectors)
 
+> **⚠️ Console change: Cohere is now a legacy path in this repo.** The Bedrock console now steers you to **Amazon Bedrock Managed Knowledge Base** (Amazon Bedrock AgentCore → **Built-in tools** → **Knowledge Base** → **Create Managed Knowledge Base**). That flow uses a **service-managed embedding model by default**, so there is no Cohere picker on the main screen and no S3 Vectors choice (the vector store is managed too).
+> [Create a managed knowledge base](https://docs.aws.amazon.com/bedrock/latest/userguide/kb-managed-create.html)
+>
+> This repo keeps the **legacy** setup: a **Knowledge Base with vector store** using Cohere Embed English v3 + S3 Vectors. It is still supported in ap-southeast-1 ([supported embedding models](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base-supported.html)).
+> To follow this runbook:
+> - Go to **Amazon Bedrock → Knowledge bases → Create → Knowledge Base with vector store**
+>   (not *Create Managed Knowledge Base*). Cohere Embed English v3 is listed under
+>   **Embeddings model** there.
+> - Inside the managed flow, Cohere is only hidden: **Additional configurations** →
+>   embedding model type **Custom** → **Cohere** → **Embed English v3** (1024
+>   dimensions, float32). That is still a *managed* KB (see below).
+>
+> **Both KB types work with the Lambda.** On a cold start the Lambda calls
+> `GetKnowledgeBase` and reads `knowledgeBaseConfiguration.type`. For `VECTOR` (this
+> runbook) it sends `retrievalConfiguration.vectorSearchConfiguration`; for `MANAGED` it
+> sends `managedSearchConfiguration`. The detected type is returned as
+> `knowledgeBaseType` in the response. Other types (`KENDRA`, `SQL`) return a 500 error.
+> The embedding type cannot be changed after the KB is created; to switch, you create a
+> new KB.
+
 1. Bedrock console (region **ap-southeast-1**) → left nav → **Knowledge bases**.
-2. **Create** → **Knowledge Base with vector store**.
+2. **Create** → **Knowledge Base with vector store** (legacy path; not *Managed
+   Knowledge Base*).
 
 **Details**
 - **Name**: `miracle-knowledge-base`
@@ -198,9 +203,7 @@ aws bedrock-agent start-ingestion-job \
   --knowledge-base-id "${KB_ID}" --data-source-id "${DS_ID}" --region "${REGION}"
 ```
 
-> If the sync fails with an `aws-marketplace:Subscribe` / `ViewSubscriptions` error, the
-> Cohere subscription hasn't completed — see **"Activate the Cohere embedding
-> subscription"** in Troubleshooting, then re-sync.
+> If the sync fails with an `aws-marketplace:Subscribe` / `ViewSubscriptions` error, the Cohere subscription hasn't completed — see **"Activate the Cohere embedding subscription"** in Troubleshooting, then re-sync.
 
 ### 1e. Verify retrieval
 
@@ -233,14 +236,14 @@ aws bedrock-agent-runtime retrieve \
 ## Step 2 — Deploy the Lambda (CLI)
 
 ```bash
-export KNOWLEDGE_BASE_ID=ABCD1234EF        # from Step 1
+export KNOWLEDGE_BASE_ID=9697BZWDQP        # from Step 1
 export REGION=ap-southeast-1               # optional (default)
 
 ./scripts/deploy-lambda.sh
 ```
 
 What it does: creates the `ChatbotRagRole` IAM role (Bedrock invoke/converse + KB
-`Retrieve` + Marketplace subscribe + CloudWatch Logs), installs production deps, zips
+`Retrieve` + `GetKnowledgeBase` + Marketplace subscribe + CloudWatch Logs), installs production deps, zips
 `chatbot/lambda/rag`, and creates/updates the `chatbot-rag` function (Node.js 22.x, 30s
 timeout, 256 MB) with env vars `KNOWLEDGE_BASE_ID` and `ALLOWED_ORIGIN`.
 
@@ -248,7 +251,7 @@ timeout, 256 MB) with env vars `KNOWLEDGE_BASE_ID` and `ALLOWED_ORIGIN`.
 ```bash
 aws lambda invoke --function-name chatbot-rag --region ap-southeast-1 \
   --cli-binary-format raw-in-base64-out \
-  --payload '{"body":"{\"message\":\"What products does Miracle offer?\",\"modelId\":\"apac.amazon.nova-lite-v1:0\"}"}' \
+  --payload '{"body":"{\"message\":\"What products does Miracle offer?\",\"modelId\":\"global.amazon.ergo-1.0\"}"}' \
   /tmp/out.json && cat /tmp/out.json | jq
 ```
 Expect a JSON `body` containing `answer`, `usage`, `latencyMs`, `tokensPerSecond`,
@@ -271,7 +274,7 @@ permission. It prints the **API URL**.
 API_URL=https://XXXX.execute-api.ap-southeast-1.amazonaws.com
 curl -s -X POST "$API_URL/chat" \
   -H 'content-type: application/json' \
-  -d '{"message":"What markets does Miracle operate in?","modelId":"apac.amazon.nova-lite-v1:0"}' | jq
+  -d '{"message":"What markets does Miracle operate in?","modelId":"global.amazon.ergo-1.0"}' | jq
 ```
 
 CORS preflight check:
@@ -315,16 +318,16 @@ Lambda and returned in the JSON response.
 | Metric | Source | Meaning |
 |--------|--------|---------|
 | **Input tokens** | `Converse` `usage.inputTokens` | Tokens in the prompt — system prompt + retrieved context + question. Larger retrieved context ⇒ more input tokens. |
-| **Output tokens** | `usage.outputTokens` | Tokens the model generated for the answer. |
+| **Output tokens** | `usage.outputTokens` | Tokens the model generated, including any reasoning tokens (billed as output). |
 | **Total tokens** | `usage.totalTokens` | Input + output. The basis for cost. |
-| **Est. cost (USD)** | computed | `inputTokens/1000 × priceIn + outputTokens/1000 × priceOut`, using the per-model price table in `index.mjs`. Approximate — update prices from the Bedrock pricing page. |
+| **Est. cost (USD)** | computed | `inputTokens/1000 × priceIn + outputTokens/1000 × priceOut`, using the per-model price table in `index.mjs`. Approximate — update prices from the Bedrock pricing page. Shows `—` for models whose price is not set yet. |
 | **Latency (ms)** | measured | End-to-end time in the Lambda: Retrieve + Converse + bookkeeping. |
 | **Tokens/sec** | computed | `outputTokens ÷ generation_time` — generation throughput for the chosen model. |
 | **Chunks** | `Retrieve` results | How many KB chunks grounded the answer (default top-4). |
 | **Top scores** | `retrievalResults[].score` | Similarity scores (0–1) of the retrieved chunks. Higher = more relevant. |
 | **Model / Region** | request + env | Which model answered and in which region. |
 
-**Teaching angle:** ask the *same* question with Nova Lite, Claude Haiku, and Claude
+**Teaching angle:** ask the *same* question with Ergo-1.0, Claude Haiku, and Claude
 Sonnet and compare token-in/token-out, cost, latency, and tokens/sec. This shows the
 cost/quality/speed trade-off of model selection in a RAG app. Retrieval metrics
 (chunks + scores) are identical across models because retrieval happens before
@@ -355,9 +358,13 @@ Total for a demo: **under $1**.
 |---------|--------------|-----|
 | KB sync fails with `aws-marketplace:Subscribe` / `ViewSubscriptions` `AccessDenied` (403) | The Cohere embedding **Marketplace subscription has not completed** — even when the role has the Marketplace actions, the agreement may never have been created | Activate the subscription explicitly (see below), then re-sync |
 | Sync job fails | S3 permissions | Ensure the KB service role has `s3:GetObject` on the data bucket |
+| `Incompatible configuration: vectorSearchConfiguration is not supported for managed knowledge bases` | Lambda deployed before KB-type detection was added | Redeploy with `deploy-lambda.sh`; the Lambda now detects the KB type automatically |
+| `AccessDeniedException` on `GetKnowledgeBase` | `ChatbotRagRole` missing `bedrock:GetKnowledgeBase` | Re-run `deploy-lambda.sh` to update the inline policy |
+| No Cohere option when creating the KB | Console opened the **Managed Knowledge Base** flow | Use **Knowledge bases → Create → Knowledge Base with vector store** (Step 1c note) |
 | No results returned / empty answer | KB not synced, or wrong KB ID | Re-sync the data source; verify the KB ID |
-| `AccessDeniedException` calling a chat model | Plain model ID in Singapore, or IAM missing the profile ARN | Use the APAC **inference profile** ID; the role allows `inference-profile/*`. Confirm the ID in the Bedrock console |
-| `AccessDenied` / "Operation not allowed" only for Claude | Anthropic First-Time-Use form not submitted | Open a Claude model once and submit the FTU form (or `aws bedrock put-use-case-for-model-access`) |
+| `AccessDeniedException` calling a chat model | Plain model ID in Singapore, IAM missing the profile ARN, or the Marketplace subscription still finishing (up to 15 min after first call) | Use the `global.` **inference profile** ID; the role allows `inference-profile/*`. Confirm the ID in the Bedrock console |
+| `AccessDenied` / "Operation not allowed" only for Claude | Marketplace subscription not created (missing Marketplace permissions or payment method) | Check `aws bedrock get-foundation-model-availability --model-id anthropic.claude-sonnet-5-5 --query agreementAvailability.status`; see the agreement steps below |
+| `ValidationException` mentioning `thinking` or `temperature` | Claude 5.5 request settings changed | Haiku 5.5 accepts `thinking.type: "disabled"`; Sonnet 5.5 only `"between_tools"` (or adaptive). Keep the settings in `MODELS` in `index.mjs` |
 | `ValidationException` / unknown model | `modelId` not in the Lambda allowlist | Add/fix the ID in `MODELS` in `index.mjs` and redeploy (`deploy-lambda.sh`) |
 | `KNOWLEDGE_BASE_ID env var is not set` | Env var missing | Re-run `deploy-lambda.sh` with `KNOWLEDGE_BASE_ID` exported |
 | CORS error in browser console | Origin blocked | `deploy-apigw.sh` sets CORS to `*` by default; set `CORS_ORIGIN` to your website URL and re-run if you locked it down |
@@ -431,8 +438,9 @@ entitlement to propagate).
 > need more IAM permissions — you need the **agreement** to exist, which
 > `create-foundation-model-agreement` guarantees.
 >
-> **Anthropic (Claude)** additionally requires the one-time FTU form before
-> `create-foundation-model-agreement`: run `aws bedrock put-use-case-for-model-access`.
+> **Anthropic (Claude)** models older than Claude Opus 4.7 additionally require the
+> one-time FTU form before `create-foundation-model-agreement` (`aws bedrock
+> put-use-case-for-model-access`). Claude 5.5 models do not.
 > Cohere does not.
 
 ---

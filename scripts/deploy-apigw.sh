@@ -114,7 +114,7 @@ cat <<EOF
 
   curl -s -X POST "${API_URL}/chat" \\
     -H 'content-type: application/json' \\
-    -d '{"message":"What products does Miracle offer?","modelId":"apac.amazon.nova-lite-v1:0"}' | jq
+    -d '{"message":"What products does Miracle offer?","modelId":"global.amazon.ergo-1.0"}' | jq
 
 EOF
 echo ">> Next: API_URL=${API_URL} ./scripts/deploy-frontend.sh"

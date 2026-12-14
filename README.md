@@ -1,24 +1,15 @@
 # Miracle RAG Chatbot on AWS (Bedrock Knowledge Base + S3 Vectors)
 
-A demo Retrieval-Augmented Generation (RAG) chatbot that answers questions about
-**Miracle Technologies** using its company profile. It runs on AWS native services:
-Amazon Bedrock Knowledge Bases, Amazon S3 Vectors, AWS Lambda, Amazon API Gateway
-(HTTP API), and an Amazon S3 static website for the frontend.
+A demo Retrieval-Augmented Generation (RAG) chatbot that answers questions about **Miracle Technologies** using its company profile. It runs on AWS native services:
+Amazon Bedrock Knowledge Bases, Amazon S3 Vectors, AWS Lambda, Amazon API Gateway (HTTP API), and an Amazon S3 static website for the frontend.
 
-The chatbot lets a user **switch models** (Amazon Nova Lite, Claude Haiku 4.5, Claude
-Sonnet 4.5) and shows **per-query learning metrics** (token-in / token-out, cost,
-latency, tokens/sec, retrieval scores) so learners can compare models side by side.
+The chatbot lets a user **switch models** (Amazon Ergo-1.0 (default), Claude Haiku 5.5, Claude Sonnet 5.5) and shows **per-query learning metrics** (token-in / token-out, cost, latency, tokens/sec, retrieval scores) so learners can compare models side by side.
 
 - **Region:** `ap-southeast-1` (Singapore)
-- **Deployment style:** Bedrock KB + S3 Vectors created **manually in the console**;
-  Lambda, API Gateway, IAM created via **AWS CLI**; frontend hosted on **S3 static
-  website hosting**.
-- **RAG flow:** manual `Retrieve` (Bedrock KB) + `Converse` (Bedrock Runtime) so the
-  app returns real token usage, latency, and lets each request pick a model.
+- **Deployment style:** Bedrock KB + S3 Vectors created **manually in the console**; Lambda, API Gateway, IAM created via **AWS CLI**; frontend hosted on **S3 static website hosting**.
+- **RAG flow:** manual `Retrieve` (Bedrock KB) + `Converse` (Bedrock Runtime) so the app returns real token usage, latency, and lets each request pick a model.
 
-> **Status:** This README is the agreed implementation **plan**. Tasks are listed in
-> build order under [Implementation Plan](#implementation-plan). Each task produces a
-> working, demoable increment.
+> **Status:** This README is the agreed implementation **plan**. Tasks are listed in build order under [Implementation Plan](#implementation-plan). Each task produces a working, demoable increment.
 
 ---
 
@@ -34,7 +25,7 @@ flowchart TD
     L -->|1. Retrieve chunks + similarity scores| KBR[Bedrock KB Retrieve API]
     KBR --> SV[(S3 Vectors index)]
     L -->|2. Converse with selected model| BR[Bedrock Runtime: Converse]
-    BR --> M{Nova Lite / Claude Haiku 4.5 / Claude Sonnet 4.5}
+    BR --> M{Ergo-1.0 / Claude Haiku 5.5 / Claude Sonnet 5.5}
     L -->|answer + citations + usage + latency + cost| HG
 
     subgraph setup [Manual Console Setup - one time]
@@ -63,14 +54,14 @@ flowchart TD
 
 **Request** — `POST /chat`
 ```json
-{ "message": "What products does Miracle offer?", "modelId": "apac.amazon.nova-lite-v1:0" }
+{ "message": "What products does Miracle offer?", "modelId": "global.amazon.ergo-1.0" }
 ```
 
 **Response**
 ```json
 {
   "answer": "Miracle offers MiracleConnect, MiracleVault, MiracleFlow, MiracleInsight ...",
-  "modelId": "apac.amazon.nova-lite-v1:0",
+  "modelId": "global.amazon.ergo-1.0",
   "region": "ap-southeast-1",
   "usage": { "inputTokens": 812, "outputTokens": 143, "totalTokens": 955 },
   "latencyMs": 1840,
@@ -85,26 +76,21 @@ flowchart TD
 
 ### Region note on model IDs
 
-In `ap-southeast-1`, Nova and newer Claude models are typically invoked through
-**cross-region inference profiles** (e.g. `apac.amazon.nova-lite-v1:0`,
-`global.anthropic.claude-haiku-4-5-...`, `global.anthropic.claude-sonnet-4-5-...`) rather
-than plain `foundation-model` ARNs. Confirm the exact inference profile IDs in the
+In `ap-southeast-1`, Amazon Ergo-1.0 and the Claude 5.5 models are invoked only through
+**Global cross-Region inference profiles** (`global.amazon.ergo-1.0`,
+`global.anthropic.claude-haiku-5-5`, `global.anthropic.claude-sonnet-5-5`) rather than
+plain `foundation-model` ARNs. None has an In-Region or APAC profile, so requests may be
+processed outside APAC. Confirm the exact inference profile IDs in the
 Bedrock console (**Model catalog** / **Cross-region inference**) at build time and use
 those in the Lambda allowlist and IAM policy.
 
 > **Model enablement (Sep 2025+):** Bedrock removed the old **Model access** page.
-> Serverless models are **auto-enabled** per Region; access is granted via IAM, plus an
-> automatic AWS Marketplace subscription on first use of a third-party model (Anthropic
-> Claude, Cohere) — which needs `aws-marketplace:Subscribe` + `ViewSubscriptions` on the
-> calling role. Anthropic models also need a one-time First-Time-Use form. Amazon Nova
-> needs neither.
+> Serverless models are **auto-enabled** per Region; access is granted via IAM, plus an automatic AWS Marketplace subscription on first use of a third-party model (Anthropic Claude, Cohere) — which needs `aws-marketplace:Subscribe`, `Unsubscribe` and `ViewSubscriptions` on the calling role. Claude 5.5 models do not need the Anthropic First-Time-Use form (only Claude models older than Opus 4.7 do). Amazon Ergo needs no Marketplace permissions.
 
 ### Hosting note (HTTP vs HTTPS)
 
 S3 static website hosting serves over **HTTP**. The API Gateway endpoint is **HTTPS**.
-A browser page served over HTTP is allowed to call an HTTPS endpoint via `fetch`, so
-the demo works as-is. CloudFront (to serve the site over HTTPS) is an **optional**
-upgrade, intentionally out of scope for this demo.
+A browser page served over HTTP is allowed to call an HTTPS endpoint via `fetch`, so the demo works as-is. CloudFront (to serve the site over HTTPS) is an **optional** upgrade, intentionally out of scope for this demo.
 
 ---
 
@@ -126,18 +112,16 @@ Files and resources this project produces.
 | `scripts/deploy-frontend.sh` | CLI script | Creates S3 website bucket, uploads frontend, prints URL. |
 | `chatbot/DEPLOYMENT.md` | Runbook | Full console + CLI runbook (Singapore): KB + S3 Vectors setup, Lambda/API/frontend deploy, metrics explainer, troubleshooting, teardown. |
 
-> The current `chatbot/lambda/connect` and `chatbot/lambda/default` WebSocket handlers
-> are superseded by the single `chatbot/lambda/rag` HTTP handler and will be removed
-> or archived during Task 3.
+> The current `chatbot/lambda/connect` and `chatbot/lambda/default` WebSocket handlers are superseded by the single `chatbot/lambda/rag` HTTP handler and will be removed or archived during Task 3.
 
 ### AWS resources (created during deploy)
 
 | Resource | Created by | Notes |
 |----------|-----------|-------|
 | S3 data bucket | Console (CLI alt) | Holds `miracle-profile.md`. |
-| Bedrock Knowledge Base | **Console** | Cohere Embed English v3; vector store = S3 Vectors. |
+| Bedrock Knowledge Base | **Console** | *Knowledge Base with vector store* (legacy path): Cohere Embed English v3; vector store = S3 Vectors. The console's newer default, *Managed Knowledge Base*, hides Cohere; the Lambda still works with it because it detects the KB type (`VECTOR` or `MANAGED`) via `GetKnowledgeBase`. See `chatbot/DEPLOYMENT.md` Step 1c. |
 | S3 Vectors bucket + index | **Console** (auto by KB) | Created by KB "quick create". |
-| IAM role `ChatbotRagRole` | CLI | Bedrock invoke + KB retrieve + CloudWatch Logs. |
+| IAM role `ChatbotRagRole` | CLI | Bedrock invoke + KB `Retrieve` / `GetKnowledgeBase` + CloudWatch Logs. |
 | Lambda `chatbot-rag` | CLI | Node.js 22.x, env `KNOWLEDGE_BASE_ID`. |
 | API Gateway HTTP API `chatbot-http` | CLI | `POST /chat`, CORS, `prod` stage. |
 | S3 website bucket | CLI | Static website hosting, public-read (demo only). |
@@ -156,10 +140,12 @@ Build order. Each task is independently demoable.
 ### Task 2 — Create Bedrock KB + S3 Vectors (console runbook, ap-southeast-1)
 - Confirm models in the **Model catalog** (serverless models are auto-enabled — no
   "Model access" step): Cohere Embed English v3 + the three chat models. (Titan
-  embeddings are not available in ap-southeast-1.) Submit the Anthropic First-Time-Use
-  form once for Claude.
+  embeddings are not available in ap-southeast-1.) Claude 5.5 needs no Anthropic
+  First-Time-Use form.
 - Create S3 data bucket, upload `miracle-profile.md`.
-- Create Knowledge Base → embedding model Cohere Embed English v3 → vector store
+- Create **Knowledge Base with vector store** (legacy path; the console's default
+  *Managed Knowledge Base* flow uses a managed embedding model and hides Cohere) →
+  embedding model Cohere Embed English v3 → vector store
   **S3 Vectors** (quick create) → sync.
 - Capture the **Knowledge Base ID**.
 - **Done when:** KB "Test" panel returns grounded answers for 2–3 sample questions.
@@ -186,7 +172,7 @@ Build order. Each task is independently demoable.
 
 ### Task 6 — Frontend: model selector + metrics panel (HTTP fetch)
 - Refactor `app.js` from WebSocket to `fetch(API_URL + '/chat', ...)`.
-- Add dropdown (Nova Lite, Claude Haiku 4.5, Claude Sonnet 4.5) + metrics panel: input/output/
+- Add dropdown (Ergo-1.0, Claude Haiku 5.5, Claude Sonnet 5.5) + metrics panel: input/output/
   total tokens, estimated cost, latency, tokens/sec, retrieved chunk count + top
   similarity scores, model name + region. Update `index.html` / `style.css`.
 - **Done when:** each model returns an answer; switching models updates the metrics.
@@ -210,21 +196,18 @@ Run after the stack is deployed (Tasks 2–7 complete).
 1. **Open the chatbot.** Browse to the S3 static website endpoint printed by
    `scripts/deploy-frontend.sh` (e.g. `http://miracle-chatbot-frontend-<acct>.s3-website-ap-southeast-1.amazonaws.com`).
 
-2. **Ask a grounded question** with the default model (Nova Lite):
+2. **Ask a grounded question** with the default model (Ergo-1.0):
    > "What products does Miracle Technologies offer?"
-   - Expect a grounded answer listing MiracleConnect, MiracleVault, MiracleFlow,
-     MiracleInsight, and Professional Services.
-   - Watch the **metrics panel**: input tokens, output tokens, total tokens, estimated
-     cost, latency, tokens/sec, retrieved chunk count + top similarity scores.
+   - Expect a grounded answer listing MiracleConnect, MiracleVault, MiracleFlow, MiracleInsight, and Professional Services.
+   - Watch the **metrics panel**: input tokens, output tokens, total tokens, estimated cost, latency, tokens/sec, retrieved chunk count + top similarity scores.
 
-3. **Switch the model** to **Claude Haiku 4.5**, ask the same question again.
-   - Compare the metrics: Haiku 4.5 vs Nova Lite token counts, latency, and cost.
+3. **Switch the model** to **Claude Haiku 5.5**, ask the same question again.
+   - Compare the metrics: Haiku 5.5 vs Ergo-1.0 token counts, latency, and cost.
 
-4. **Switch to Claude Sonnet 4.5**, ask a reasoning-heavier question:
+4. **Switch to Claude Sonnet 5.5**, ask a reasoning-heavier question:
    > "What is Miracle planning to do with its Series A funding, and how does that tie
    > to its 2026–2027 strategic objectives?"
-   - Observe a richer answer, higher output tokens, higher cost, and the retrieval
-     scores backing it.
+   - Observe a richer answer, higher output tokens, higher cost, and the retrieval scores backing it.
 
 5. **Test retrieval quality** with targeted prompts:
    - "What was Miracle's revenue in FY 2025?" → revenue table
@@ -239,7 +222,7 @@ Run after the stack is deployed (Tasks 2–7 complete).
    ```bash
    curl -s -X POST "$API_URL/chat" \
      -H 'content-type: application/json' \
-     -d '{"message":"What markets does Miracle operate in?","modelId":"apac.amazon.nova-lite-v1:0"}' | jq
+     -d '{"message":"What markets does Miracle operate in?","modelId":"global.amazon.ergo-1.0"}' | jq
    ```
 
 8. **Teardown** (avoid charges) per `DEPLOYMENT.md`: delete KB (with data-deletion
@@ -262,5 +245,4 @@ Run after the stack is deployed (Tasks 2–7 complete).
 | Model / region | Which model answered and in which AWS region. |
 
 **Optional stretch metrics** (teachable, can add later): time-to-first-token,
-retrieval-latency vs generation-latency split, cumulative session cost, per-model cost
-comparison for the same question, and a grounded-vs-ungrounded indicator.
+retrieval-latency vs generation-latency split, cumulative session cost, per-model cost comparison for the same question, and a grounded-vs-ungrounded indicator.

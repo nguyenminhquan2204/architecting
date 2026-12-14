@@ -46,15 +46,17 @@ TRUST_POLICY='{
   }]
 }'
 
-# Permissions: Bedrock invoke/converse on foundation models AND APAC inference
-# profiles, KB Retrieve, CloudWatch Logs, and AWS Marketplace subscribe.
+# Permissions: Bedrock invoke/converse on foundation models AND global inference
+# profiles, KB Retrieve + GetKnowledgeBase (to detect VECTOR vs MANAGED KB type),
+# CloudWatch Logs, and AWS Marketplace subscribe.
 #
 # NOTE (model enablement, Sep 2025+): Bedrock removed the "Model access" page —
 # serverless models are auto-enabled per Region. Access is now IAM-driven. The first
 # time this role invokes a THIRD-PARTY model (Anthropic Claude, Cohere), Bedrock
-# auto-initiates an AWS Marketplace subscription, which needs aws-marketplace:Subscribe
-# + ViewSubscriptions. (Amazon Nova is not in Marketplace and needs neither.) Anthropic
-# models also require a one-time First-Time-Use form in the account before first use.
+# auto-initiates an AWS Marketplace subscription, which needs aws-marketplace:Subscribe,
+# Unsubscribe and ViewSubscriptions. (Amazon Ergo is not in Marketplace and needs none
+# of them.) Claude 5.5 models do not need the Anthropic First-Time-Use form; it applies
+# only to Claude models older than Opus 4.7.
 PERMISSIONS_POLICY=$(cat <<JSON
 {
   "Version": "2012-10-17",
@@ -71,13 +73,13 @@ PERMISSIONS_POLICY=$(cat <<JSON
     {
       "Sid": "BedrockRetrieve",
       "Effect": "Allow",
-      "Action": ["bedrock:Retrieve"],
+      "Action": ["bedrock:Retrieve", "bedrock:GetKnowledgeBase"],
       "Resource": "arn:aws:bedrock:${REGION}:${ACCOUNT_ID}:knowledge-base/*"
     },
     {
       "Sid": "MarketplaceSubscribe",
       "Effect": "Allow",
-      "Action": ["aws-marketplace:Subscribe", "aws-marketplace:ViewSubscriptions"],
+      "Action": ["aws-marketplace:Subscribe", "aws-marketplace:Unsubscribe", "aws-marketplace:ViewSubscriptions"],
       "Resource": "*"
     },
     {
@@ -162,7 +164,7 @@ cat <<EOF
 
   aws lambda invoke --function-name ${FUNCTION_NAME} --region ${REGION} \\
     --cli-binary-format raw-in-base64-out \\
-    --payload '{"body":"{\"message\":\"What products does Miracle offer?\",\"modelId\":\"apac.amazon.nova-lite-v1:0\"}"}' \\
+    --payload '{"body":"{\"message\":\"What products does Miracle offer?\",\"modelId\":\"global.amazon.ergo-1.0\"}"}' \\
     /tmp/out.json && cat /tmp/out.json | jq
 
 EOF

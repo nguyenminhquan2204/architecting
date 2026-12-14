@@ -2,8 +2,13 @@
 //
 // Flow per request:
 //   1. Validate { message, modelId } against a server-side model allowlist.
-//   2. Retrieve top-K grounded chunks + similarity scores from the Bedrock KB
-//      (S3 Vectors index) via the bedrock-agent-runtime Retrieve API.
+//   2. Retrieve top-K grounded chunks + similarity scores from the Bedrock KB via the
+//      bedrock-agent-runtime Retrieve API. The KB type is detected automatically
+//      (GetKnowledgeBase, cached per Lambda container):
+//        VECTOR  — "Knowledge Base with vector store" (e.g. Cohere + S3 Vectors, legacy
+//                  path in this repo) → retrievalConfiguration.vectorSearchConfiguration
+//        MANAGED — "Managed Knowledge Base" (current console default)
+//                  → retrievalConfiguration.managedSearchConfiguration
 //   3. Build a grounded prompt and call Bedrock Runtime Converse with the chosen model.
 //   4. Return answer + metrics: token usage, latency, tokens/sec, estimated cost,
 //      retrieved chunk count, and top similarity scores.
@@ -15,6 +20,10 @@
 //
 // Region is read from AWS_REGION (set automatically by Lambda).
 
+import {
+  BedrockAgentClient,
+  GetKnowledgeBaseCommand,
+} from '@aws-sdk/client-bedrock-agent';
 import {
   BedrockAgentRuntimeClient,
   RetrieveCommand,
@@ -29,36 +38,92 @@ const KNOWLEDGE_BASE_ID = process.env.KNOWLEDGE_BASE_ID;
 const TOP_K = Number.parseInt(process.env.TOP_K || '4', 10);
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 
+const agentBuildClient = new BedrockAgentClient({ region: REGION });
 const agentClient = new BedrockAgentRuntimeClient({ region: REGION });
 const runtimeClient = new BedrockRuntimeClient({ region: REGION });
 
 // Server-side allowlist. Keys are the modelId the frontend may request.
-// NOTE: In ap-southeast-1, Nova and newer Claude models are invoked via APAC
-// cross-region inference profiles. Confirm the exact IDs in the Bedrock console
-// (Model catalog / Cross-region inference) and update here + in the IAM policy.
-// Serverless models are auto-enabled per Region (no "Model access" page); third-party
-// models (Claude, Cohere) auto-subscribe via AWS Marketplace on first invoke, which
-// requires aws-marketplace:Subscribe on the Lambda role (granted in deploy-lambda.sh).
-// Prices are USD per 1,000 tokens (approximate — update from the Bedrock pricing page).
+// All three models are reached from ap-southeast-1 through GLOBAL cross-Region
+// inference profiles only (no In-Region or APAC Geo profile exists for them), so
+// requests may be processed outside APAC. See the Bedrock model cards:
+//   https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html
+//   https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html
+//   https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html
+// Serverless models are auto-enabled per Region (no "Model access" page). Claude models
+// auto-subscribe via AWS Marketplace on first invoke, which requires the Marketplace
+// actions on the Lambda role (granted in deploy-lambda.sh). Claude 5.5 needs no
+// Anthropic First-Time-Use form.
+//
+// Per-model request settings:
+//   inferenceConfig              — passed to Converse as-is.
+//   additionalModelRequestFields — model-specific fields (thinking / effort).
+// Claude 5.5 models run adaptive thinking by default and bill thinking tokens as output,
+// so thinking is kept to the minimum each model allows, and temperature is omitted.
+// Ergo-1.0 always reasons; its docs recommend a token budget of at least 8192.
+//
+// Prices are USD per 1,000 tokens (Standard tier, Global CRIS). null = unknown, and
+// estimatedCostUsd is then returned as null.
 const MODELS = {
-  'apac.amazon.nova-lite-v1:0': {
-    label: 'Amazon Nova Lite',
-    pricePer1kInput: 0.00006,
-    pricePer1kOutput: 0.00024,
+  'global.amazon.ergo-1.0': {
+    label: 'Amazon Ergo-1.0',
+    pricePer1kInput: 0.001, // $1.00 / 1M input tokens (Global CRIS)
+    pricePer1kOutput: 0.003, // $3.00 / 1M output tokens (Global CRIS)
+    inferenceConfig: { maxTokens: 8192 },
   },
-  'global.anthropic.claude-haiku-4-5-20251001-v1:0': {
-    label: 'Claude Haiku 4.5',
-    pricePer1kInput: 0.001,
-    pricePer1kOutput: 0.005,
+  'global.anthropic.claude-haiku-5-5': {
+    label: 'Claude Haiku 5.5',
+    // TODO: set from https://aws.amazon.com/bedrock/pricing/ (Anthropic, Global CRIS).
+    pricePer1kInput: 0.001, // $1.00 / 1M input tokens (Global CRIS)
+    pricePer1kOutput: 0.005, // $5.00 / 1M output tokens (Global CRIS)
+    inferenceConfig: { maxTokens: 512 },
+    // Haiku 5.5 allows turning thinking off (at effort high or below).
+    additionalModelRequestFields: { thinking: { type: 'disabled' } },
   },
-  'global.anthropic.claude-sonnet-4-5-20250929-v1:0': {
-    label: 'Claude Sonnet 4.5',
-    pricePer1kInput: 0.003,
-    pricePer1kOutput: 0.015,
+  'global.anthropic.claude-sonnet-5-5': {
+    label: 'Claude Sonnet 5.5',
+    // TODO: set from https://aws.amazon.com/bedrock/pricing/ (Anthropic, Global CRIS).
+    pricePer1kInput: 0.003, // $3.00 / 1M input tokens (Global CRIS)
+    pricePer1kOutput: 0.015, // $15.00 / 1M output tokens (Global CRIS)
+    inferenceConfig: { maxTokens: 512 },
+    // Sonnet 5.5 rejects thinking.type "disabled"; "between_tools" is its lowest
+    // setting and turns off up-front thinking at effort low/medium/high.
+    additionalModelRequestFields: {
+      thinking: { type: 'between_tools' },
+      output_config: { effort: 'low' },
+    },
   },
 };
 
-const DEFAULT_MODEL_ID = 'apac.amazon.nova-lite-v1:0';
+const DEFAULT_MODEL_ID = 'global.amazon.ergo-1.0';
+
+// Retrieve settings per KB type. Other types (KENDRA, SQL) are not supported here.
+const SEARCH_CONFIG_KEY = {
+  VECTOR: 'vectorSearchConfiguration',
+  MANAGED: 'managedSearchConfiguration',
+};
+
+// Cached across warm invocations. Cleared on failure so the next request retries.
+let kbTypePromise;
+
+const getKnowledgeBaseType = () => {
+  kbTypePromise ??= agentBuildClient
+    .send(new GetKnowledgeBaseCommand({ knowledgeBaseId: KNOWLEDGE_BASE_ID }))
+    .then((resp) => {
+      const type = resp.knowledgeBase?.knowledgeBaseConfiguration?.type;
+      if (!SEARCH_CONFIG_KEY[type]) {
+        throw new Error(
+          `Unsupported knowledge base type "${type}" for KB ${KNOWLEDGE_BASE_ID}; ` +
+            'expected VECTOR or MANAGED'
+        );
+      }
+      return type;
+    })
+    .catch((err) => {
+      kbTypePromise = undefined;
+      throw err;
+    });
+  return kbTypePromise;
+};
 
 const corsHeaders = {
   'Content-Type': 'application/json',
@@ -113,13 +178,15 @@ export const handler = async (event) => {
   const startedAt = Date.now();
 
   try {
-    // 1. Retrieve grounded chunks + similarity scores.
+    // 1. Retrieve grounded chunks + similarity scores, using the search config that
+    //    matches the KB type.
+    const knowledgeBaseType = await getKnowledgeBaseType();
     const retrieveResp = await agentClient.send(
       new RetrieveCommand({
         knowledgeBaseId: KNOWLEDGE_BASE_ID,
         retrievalQuery: { text: message },
         retrievalConfiguration: {
-          vectorSearchConfiguration: { numberOfResults: TOP_K },
+          [SEARCH_CONFIG_KEY[knowledgeBaseType]]: { numberOfResults: TOP_K },
         },
       })
     );
@@ -150,14 +217,20 @@ export const handler = async (event) => {
         modelId,
         system: [{ text: systemPrompt }],
         messages: [{ role: 'user', content: [{ text: userContent }] }],
-        // Set only ONE of temperature / topP: Claude 4.5 models reject both together.
-        inferenceConfig: { maxTokens: 512, temperature: 0.2 },
+        inferenceConfig: model.inferenceConfig,
+        ...(model.additionalModelRequestFields && {
+          additionalModelRequestFields: model.additionalModelRequestFields,
+        }),
       })
     );
     const genMs = Date.now() - genStart;
 
+    // Keep only text blocks; reasoning blocks (reasoningContent) are not part of the answer.
     const answer =
-      converseResp.output?.message?.content?.map((c) => c.text).join('') ?? '';
+      converseResp.output?.message?.content
+        ?.filter((c) => typeof c.text === 'string')
+        .map((c) => c.text)
+        .join('') ?? '';
 
     const usage = converseResp.usage || {};
     const inputTokens = usage.inputTokens ?? 0;
@@ -168,18 +241,25 @@ export const handler = async (event) => {
     const latencyMs = Date.now() - startedAt;
     const tokensPerSecond =
       genMs > 0 ? Number(((outputTokens / genMs) * 1000).toFixed(1)) : 0;
-    const estimatedCostUsd = Number(
-      (
-        (inputTokens / 1000) * model.pricePer1kInput +
-        (outputTokens / 1000) * model.pricePer1kOutput
-      ).toFixed(6)
-    );
+    // outputTokens includes any reasoning tokens, which are billed as output.
+    const hasPrice =
+      typeof model.pricePer1kInput === 'number' &&
+      typeof model.pricePer1kOutput === 'number';
+    const estimatedCostUsd = hasPrice
+      ? Number(
+          (
+            (inputTokens / 1000) * model.pricePer1kInput +
+            (outputTokens / 1000) * model.pricePer1kOutput
+          ).toFixed(6)
+        )
+      : null;
 
     return respond(200, {
       answer,
       modelId,
       modelLabel: model.label,
       region: REGION,
+      knowledgeBaseType,
       usage: { inputTokens, outputTokens, totalTokens },
       latencyMs,
       tokensPerSecond,
