@@ -304,9 +304,7 @@ http://miracle-chatbot-frontend-<account-id>.s3-website-ap-southeast-1.amazonaws
 Open it and ask: *"What products does Miracle Technologies offer?"* Then switch models
 and compare the metrics.
 
-> **HTTP vs HTTPS:** the site is served over HTTP; the API is HTTPS. Browsers allow an
-> HTTP page to `fetch` an HTTPS endpoint, so the demo works. To serve the site over
-> HTTPS, front the bucket with CloudFront + OAC (optional, out of scope here).
+> **HTTP vs HTTPS:** the site is served over HTTP; the API is HTTPS. Browsers allow an HTTP page to `fetch` an HTTPS endpoint, so the demo works. To serve the site over HTTPS, front the bucket with CloudFront + OAC (optional, out of scope here).
 
 ---
 
@@ -418,9 +416,7 @@ aws bedrock create-foundation-model-agreement \
   --offer-token "$OFFER_TOKEN"
 ```
 
-> **Billing note:** this creates a Marketplace subscription. Cohere Embed English v3 is
-> usage-priced at **~$0.10 per 1M input tokens** in ap-southeast-1 — a fraction of a cent
-> for this demo's single small document.
+> **Billing note:** this creates a Marketplace subscription. Cohere Embed English v3 is usage-priced at **~$0.10 per 1M input tokens** in ap-southeast-1 — a fraction of a cent for this demo's single small document.
 
 **4. Confirm it's active, then re-sync.**
 ```bash
@@ -432,16 +428,10 @@ aws bedrock get-foundation-model-availability \
 Then return to the Knowledge Base and click **Sync** again (allow up to ~2 min for the
 entitlement to propagate).
 
-> **IAM note:** the auto-created KB service role already carries the Marketplace actions
-> in its `AmazonBedrockFoundationModelPolicyForKnowledgeBase_*` managed policy
-> (conditioned on `aws:CalledViaLast = bedrock.amazonaws.com`). You normally do **not**
-> need more IAM permissions — you need the **agreement** to exist, which
-> `create-foundation-model-agreement` guarantees.
+> **IAM note:** the auto-created KB service role already carries the Marketplace actions in its `AmazonBedrockFoundationModelPolicyForKnowledgeBase_*` managed policy
+> (conditioned on `aws:CalledViaLast = bedrock.amazonaws.com`). You normally do **not** need more IAM permissions — you need the **agreement** to exist, which `create-foundation-model-agreement` guarantees.
 >
-> **Anthropic (Claude)** models older than Claude Opus 4.7 additionally require the
-> one-time FTU form before `create-foundation-model-agreement` (`aws bedrock
-> put-use-case-for-model-access`). Claude 5.5 models do not.
-> Cohere does not.
+> **Anthropic (Claude)** models older than Claude Opus 4.7 additionally require the one-time FTU form before `create-foundation-model-agreement` (`aws bedrock put-use-case-for-model-access`). Claude 5.5 models do not. Cohere does not.
 
 ---
 
