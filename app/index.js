@@ -1,52 +1,15 @@
-import express from "express";
-import os from "os";
-import bodyParser from "body-parser";
-
-
+import express from 'express';
 const app = express();
+const PORT = process.env.PORT || 3001;
 
-
-app.use(bodyParser.json()); // to support JSON-encoded bodies
-app.use(
-  bodyParser.urlencoded({
-    // to support URL-encoded bodies
-    extended: true,
-  })
-);
-
-const BACKGROUND_COLOR = process.env.BACKGROUND_COLOR || "#283E5B";
-const APP_PORT = process.env.PORT || 3001;
-
-app.get("/", async (req, res) => {
-  try {
-
-    const containerIp = req.socket.localAddress;
-    const containerName = os.hostname();
-    console.log("os hostname: ", os.hostname());
-    const ip = containerIp.split(":")[3];
-    const version = 2;
-    const bgColor = BACKGROUND_COLOR;
-    const html = `
-    <html>
-    <head>
-      <title>Application Demo</title>
-    </head>
-    <body style='background-color: ${bgColor}; color: wheat;text-align: center;'>
-      <h1 style='color: orange'>Welcome to AWS</h1>
-      <h3>Container name: <span style='color: pink'>${containerName}</span></h3>
-      <h3>Container's IP Address: <span style='color: pink'>${ip}</span></h3>
-      <h3>Application Version: <span style='color: coral'>V${version}</span></h3>
-    <body>
-    </html>
-    `;
-    res.send(html);
-  } catch (err) {
-    console.error(err);
-    res.status(500).send("Internal Server Error");
-  }
+app.get('/', (req, res) => {
+  res.send('Hello Nguyen Minh Quan from EC2 - v1.1');
 });
 
+app.get('/health', (req, res) => {
+  res.status(200).send('OK');
+});
 
-app.listen(APP_PORT, () => {
-  console.log(`Server is running at port ${APP_PORT}!`);
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
 });

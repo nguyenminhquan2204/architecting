@@ -86,7 +86,7 @@ Add a tag so CodeDeploy can identify the target:
 ### `app/index.js`
 
 ```javascript
-const express = require('express');
+import express from 'express';
 const app = express();
 const PORT = process.env.PORT || 3001;
 

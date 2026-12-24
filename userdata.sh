@@ -9,7 +9,7 @@ dnf install -y nodejs22 git
 
 # Clone application
 cd /home/ec2-user
-git clone -b lab14-cicd https://github.com/vietaws/architecting.git
+git clone -b lab14-cicd https://github.com/nguyenminhquan2204/architecting.git
 cd architecting/app
 # mv -f index-base.js index.js
 

@@ -24,6 +24,6 @@ artifacts:
   files:
     - app/**/*
     - scripts/**/*
-    - specs/appspec.yml
+    - appspec.yml
   name: my-artifact-$(date +%Y-%m-%d-%H-%M-%S).zip
   discard-paths: no
