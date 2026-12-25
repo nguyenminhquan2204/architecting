@@ -3,7 +3,7 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 
 app.get('/', (req, res) => {
-  res.send('Hello Nguyen Minh Quan from EC2 - v1.1');
+  res.send('Hello Nguyen Minh Quan from EC2 - v1.22222');
 });
 
 app.get('/health', (req, res) => {
