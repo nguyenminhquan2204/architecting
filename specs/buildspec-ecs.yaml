@@ -22,8 +22,8 @@ phases:
       - cd app/
       - ls -la
       - rm -f index-base.js
-      - mv index-ecs.js index.js
-      - mv package-ecs.json package.json
+      # - mv index-ecs.js index.js
+      # - mv package-ecs.json package.json
       - ls -la
       - echo Check docker buildx version and build image for multiple platforms...
       - docker buildx version
