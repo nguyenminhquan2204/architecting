@@ -32,18 +32,18 @@ phases:
     commands:
       - echo Build completed. Image URI
       - echo $IMAGE_URI
-      - printf '{"ImageURI":"%s"}' $IMAGE_URI > imageDetail.json
-      - cat imageDetail.json
+      - printf '{"ImageURI":"%s"}' $IMAGE_URI > imagedetail.json
+      - cat imagedetail.json
       - pwd
       - ls -la
-      - echo Moving imageDetail.json to $CODEBUILD_SRC_DIR for CodePipeline...
-      - mv imageDetail.json $CODEBUILD_SRC_DIR/imageDetail.json
+      - echo Moving imagedetail.json to $CODEBUILD_SRC_DIR for CodePipeline...
+      - mv imagedetail.json $CODEBUILD_SRC_DIR/imagedetail.json
       - echo Moving appspec-ecs and taskdef to root folder for CodePipeline...
       - mv ../specs/appspec-ecs.yaml $CODEBUILD_SRC_DIR/appspec.yml
       - mv ../specs/taskdef-ecs.json $CODEBUILD_SRC_DIR/taskdef.json
       - ls -la $CODEBUILD_SRC_DIR
 artifacts:
   files: 
-   - imageDetail.json
+   - imagedetail.json
    - appspec.yml
    - taskdef.json

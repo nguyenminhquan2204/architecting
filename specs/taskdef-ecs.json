@@ -4,7 +4,7 @@
   "requiresCompatibilities": ["FARGATE"],
   "cpu": "256",
   "memory": "512",
-  "executionRoleArn": "arn:aws:iam::274595021951:role/ecs-task-execution-role",
+  "executionRoleArn": "arn:aws:iam::655797187672:role/service-role/AWSCodePipelineServiceRole-ap-southeast-1-lab14-cicd-deploy-wit",
   "runtimePlatform": {
     "cpuArchitecture": "ARM64",
     "operatingSystemFamily": "LINUX"
@@ -12,7 +12,7 @@
   "containerDefinitions": [
     {
       "name": "example",
-      "image": "<IMAGE1_NAME>",
+      "image": "lab14-cicd",
       "portMappings": [
         {
           "containerPort": 3001,
