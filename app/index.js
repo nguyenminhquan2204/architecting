@@ -24,7 +24,7 @@ app.get("/", async (req, res) => {
     const containerName = os.hostname();
     console.log("os hostname: ", os.hostname());
     const ip = containerIp.split(":")[3];
-    const version = 5;
+    const version = 999;
     const bgColor = BACKGROUND_COLOR;
     const html = `
     <html>
