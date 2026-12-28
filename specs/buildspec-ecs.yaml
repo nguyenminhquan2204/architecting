@@ -30,20 +30,13 @@ phases:
       - docker buildx build --platform linux/amd64,linux/arm64 -t $IMAGE_URI --push .  
   post_build:
     commands:
+      # post_build still runs when build fails, so stop here to avoid deploying a missing image
+      - test "$CODEBUILD_BUILD_SUCCEEDING" = "1"
       - echo Build completed. Image URI
       - echo $IMAGE_URI
-      - printf '{"ImageURI":"%s"}' $IMAGE_URI > imagedetail.json
-      - cat imagedetail.json
-      - pwd
-      - ls -la
-      - echo Moving imagedetail.json to $CODEBUILD_SRC_DIR for CodePipeline...
-      - mv imagedetail.json $CODEBUILD_SRC_DIR/imagedetail.json
-      - echo Moving appspec-ecs and taskdef to root folder for CodePipeline...
-      - mv ../specs/appspec-ecs.yaml $CODEBUILD_SRC_DIR/appspec.yml
-      - mv ../specs/taskdef-ecs.json $CODEBUILD_SRC_DIR/taskdef.json
-      - ls -la $CODEBUILD_SRC_DIR
+      # Rolling deploy (Amazon ECS provider) needs a JSON array, "name" = container name in task definition
+      - printf '[{"name":"%s","imageUri":"%s"}]' "$CONTAINER_NAME" "$IMAGE_URI" > $CODEBUILD_SRC_DIR/imagedefinitions.json
+      - cat $CODEBUILD_SRC_DIR/imagedefinitions.json
 artifacts:
-  files: 
-   - imagedetail.json
-   - appspec.yml
-   - taskdef.json
+  files:
+    - imagedefinitions.json

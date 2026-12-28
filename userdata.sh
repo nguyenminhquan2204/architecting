@@ -46,6 +46,17 @@ SyslogIdentifier=demo-app
 WantedBy=multi-user.target
 EOFS
 
+# Install codedeploy agent
+sudo -i
+dnf install -y ruby wget
+cd /home/ec2-user
+wget https://aws-codedeploy-ap-southeast-1.s3.ap-southeast-1.amazonaws.com/latest/install
+chmod +x ./install
+./install auto
+systemctl enable codedeploy-agent
+systemctl start codedeploy-agent
+systemctl status codedeploy-agent
+
 # Start service
 systemctl daemon-reload
 systemctl enable demo-app
