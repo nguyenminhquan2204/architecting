@@ -12,7 +12,7 @@
   "containerDefinitions": [
     {
       "name": "example",
-      "image": "lab14-cicd",
+      "image": "<IMAGE1_NAME>",
       "portMappings": [
         {
           "containerPort": 3001,
