@@ -17,7 +17,7 @@ Parameters:
     Default: 3001
   GitRepo:
     Type: String
-    Default: https://github.com/vietaws/architecting.git
+    Default: https://github.com/nguyenminhquan2204/architecting.git
   GitBranch:
     Type: String
     Default: lab17-dr
@@ -328,7 +328,7 @@ Resources:
     DeletionPolicy: Delete
     Properties:
       Engine: aurora-postgresql
-      EngineVersion: '16.6'
+      EngineVersion: '16.13'
       DatabaseName: !Ref DBName
       MasterUsername: !Ref DBUsername
       MasterUserPassword: !Ref DBPassword
